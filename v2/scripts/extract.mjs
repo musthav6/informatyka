@@ -5,7 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const IDS = ["7-12", "7-13", "7-14", "7-15"];
+const IDS = ["5-12", "5-13", "5-14", "5-15", "6-12", "6-13", "6-14", "6-15", "7-12", "7-13", "7-14", "7-15"];
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 function run(file, extra = {}) {
   const ctx = { window: {}, ...extra };
@@ -13,7 +13,8 @@ function run(file, extra = {}) {
   return ctx.window;
 }
 
-const lessons = run("lessons.js").LESSONS.filter((l) => IDS.includes(l.id)).map(({ id, n, book, title, defs, brief, key }) => ({ id, n, book, title, defs, brief, key }));
+const ALL = run("lessons.js").LESSONS;
+const lessons = ALL.filter((l) => IDS.includes(l.id)).map(({ id, n, book, title, defs, brief, key, alt }) => ({ id, n, book, title, defs, brief, key, alt }));
 const { PRACTICE_PREP: PREP, PRACTICE_HELP: HELP } = run("practice/index.js");
 const asText = (x) => (typeof x === "string" ? x : x && x.t ? x.t : "");
 const asStep = (s) => (typeof s === "string" ? { t: s } : { t: s.t, how: s.how, hint: Array.isArray(s.hint) ? s.hint.join(" ") : s.hint });
@@ -39,6 +40,16 @@ const flat = practices.map((p) => {
     phone: { note: ph.note || "", steps: (ph.steps || []).map(asStep) },
   };
 });
+/* Перелік усіх уроків для головної: назва, номер, що є на уроці */
+const tmeta = {};
+for (const f of run("tests/index.js").TEST_FILES) run(`tests/${f}`, { TESTS: { add: (t) => (tmeta[t.id] = { title: t.title, kind: t.kind, sim: !!t.sim, n: (t.questions || t.slots || []).length }) } });
+const pmeta = {};
+for (const f of run("practice/index.js").PRACTICE_FILES) run(`practice/${f}`, { PRACTICE: { add: (p) => (pmeta[p.id] = { title: p.title }) } });
+const catalog = ALL.map((l) => ({
+  id: l.id, grade: l.grade, n: l.n, alt: l.alt || "", title: l.title, v2: IDS.includes(l.id),
+  acts: (l.acts || []).map((a) => (a.test ? { k: "test", id: a.test, ...(tmeta[a.test] || {}) } : a.practice ? { k: "practice", id: a.practice, ...(pmeta[a.practice] || {}) } : a.tool ? { k: "tool", id: a.tool } : null)).filter(Boolean),
+  quest: l.quest || "",
+}));
 fs.mkdirSync(path.join(import.meta.dirname, "../src/generated"), { recursive: true });
-fs.writeFileSync(path.join(import.meta.dirname, "../src/generated/repo.json"), JSON.stringify({ lessons, practices: flat, tests, qr }));
+fs.writeFileSync(path.join(import.meta.dirname, "../src/generated/repo.json"), JSON.stringify({ lessons, practices: flat, tests, qr, catalog }));
 console.log(`repo.json: ${lessons.length} уроки, ${flat.length} практичні, ${tests.length} тренажери, ${Object.keys(qr).length} QR`);

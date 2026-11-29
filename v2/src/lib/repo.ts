@@ -3,7 +3,10 @@
    Змінив щось у цих файлах — перезбери v2: cd v2 && npm run build. */
 import repo from "../generated/repo.json";
 
-export type RepoLesson = { id: string; n: number; book: string; title: string; defs: [string, string][]; brief: string[]; key: string[] };
+export type RepoLesson = { id: string; n: number; book: string; title: string; defs: [string, string][]; brief: string[]; key: string[]; alt?: string };
+export type Act = { k: "test" | "practice" | "tool"; id: string; title?: string; kind?: string; sim?: boolean; n?: number };
+export type CatLesson = { id: string; grade: number; n: number; alt: string; title: string; v2: boolean; acts: Act[]; quest: string };
+export const CATALOG = (repo as unknown as { catalog: CatLesson[] }).catalog;
 export type Step = { t: string; how?: string[]; hint?: string };
 export type FlatPractice = {
   id: string;

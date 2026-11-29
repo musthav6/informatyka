@@ -2,9 +2,13 @@
 <html lang="uk">
 <head>
 <script>
-/* Уроки з новою сторінкою (v2, папка u/): стара адреса й QR ?l=<id> ведуть туди. Стара сторінка — ?l=<id>&old=1 */
-(function () { var V2 = ["7-12", "7-13", "7-14", "7-15"], p = new URLSearchParams(location.search), l = p.get("l");
-  if (l && V2.indexOf(l) >= 0 && !p.get("old")) location.replace("u/?l=" + l + location.hash); })();
+/* Нова головна й сторінки уроків v2 — у папці u/. Стара адреса й QR ?l=<id> уроків зі списку V2 ведуть туди.
+   Стара сторінка уроку — ?l=<id>&old=1, стара головна — ?old=1 */
+(function () { var V2 = ["5-12", "5-13", "5-14", "5-15", "6-12", "6-13", "6-14", "6-15", "7-12", "7-13", "7-14", "7-15"],
+  p = new URLSearchParams(location.search), l = p.get("l");
+  if (p.get("old")) return;
+  if (l && V2.indexOf(l) >= 0) location.replace("u/?l=" + l + location.hash);
+  else if (!l) location.replace("u/" + (p.get("g") ? "?g=" + p.get("g") : "")); })();
 </script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -12,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Rubik:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202611291255">
+<link rel="stylesheet" href="assets/style.css?v=202611291324">
 </head>
 <body>
 <div class="wrap">
@@ -76,13 +80,13 @@
     <p class="small" style="margin:0"><a href="qr.html" id="qrLink" class="link">QR-код цього уроку для проєктора</a></p>
   </div>
 </div>
-<script src="config.js?v=202611291255"></script>
-<script src="assets/engine.js?v=202611291255"></script>
-<script src="lessons.js?v=202611291255"></script>
-<script src="tests/index.js?v=202611291255"></script>
-<script src="practice/index.js?v=202611291255"></script>
-<script src="assets/site.js?v=202611291255"></script>
-<script src="assets/eggs.js?v=202611291255"></script>
+<script src="config.js?v=202611291324"></script>
+<script src="assets/engine.js?v=202611291324"></script>
+<script src="lessons.js?v=202611291324"></script>
+<script src="tests/index.js?v=202611291324"></script>
+<script src="practice/index.js?v=202611291324"></script>
+<script src="assets/site.js?v=202611291324"></script>
+<script src="assets/eggs.js?v=202611291324"></script>
 <script>SITE.ready().then(SITE.renderIndex);</script>
 </body>
 </html>

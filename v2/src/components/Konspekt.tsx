@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Demo } from "../demos";
 import { findDef, type Lesson } from "../lessons";
 import type { Entry, Scheme as SchemeT } from "../lessons/types";
-import { LIVE, getWho, grade12, sendResult } from "../lib/net";
+import { LIVE, whoFor, grade12, sendResult } from "../lib/net";
 import { dateWords, useStored } from "../lib/util";
 import { Identity } from "./Identity";
 import { Btn, DefBox, Fold, PenCheck, StarIcon } from "./ui";
@@ -70,7 +70,7 @@ export function Konspekt({ l }: { l: Lesson }) {
                 return (
                   <li key={k}>
                     <Fold title={<span className="font-hand text-[24px] font-bold text-pen">{e.title}</span>}>
-                      <Demo what={e.what} />
+                      <Demo what={e.what} spec={l.demos?.[e.what]} />
                     </Fold>
                   </li>
                 );
@@ -260,7 +260,7 @@ function Tree({ s }: { s: Extract<SchemeT, { type: "tree" }> }) {
 function Quick({ l }: { l: Lesson }) {
   const QUICK = l.quick;
   const [ans, setAns] = useState<(number | null)[]>(QUICK.map(() => null));
-  const [who, setWhoState] = useState(getWho());
+  const [who, setWhoState] = useState(whoFor(l.grade));
   const [sent, setSent] = useStored<boolean>(`v2:${l.id}:quick-bonus`, false);
   const [failed, setFailed] = useStored<boolean>(`v2:${l.id}:quick-failed`, false);
   const done = ans.every((a) => a !== null);
@@ -331,7 +331,7 @@ function Quick({ l }: { l: Lesson }) {
               ) : (
                 <div>
                   <p className="m-0 mb-2 font-semibold text-ok">Усе правильно! Напиши, хто ти, щоб учитель зарахував бонус.</p>
-                  <Identity onDone={setWhoState} />
+                  <Identity grade={l.grade} onDone={setWhoState} />
                 </div>
               )
             ) : (

@@ -1,6 +1,6 @@
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getWho, grade12, LIVE, prefetchBoards, sendResult, type Who } from "../lib/net";
+import { whoFor, grade12, LIVE, prefetchBoards, sendResult, type Who } from "../lib/net";
 import { load, save } from "../lib/util";
 import { Identity } from "./Identity";
 import { Leaders, type Me } from "./Leaders";
@@ -34,7 +34,7 @@ type Phase = "intro" | "run" | "done";
 /* Тренажер уроку — ті самі питання й варіанти, що на сайті; результат іде в ту саму таблицю */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
-  const [who, setWhoState] = useState<Who | null>(getWho());
+  const [who, setWhoState] = useState<Who | null>(whoFor(TEST.grade));
   const [phase, setPhase] = useState<Phase>("intro");
   const [qs, setQs] = useState<Q[]>([]);
   const [i, setI] = useState(0);
@@ -43,6 +43,8 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
   const [viol, setViol] = useState(0);
   const [me, setMe] = useState<Me | null>(null);
   const started = useRef(0);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const usable = (TEST.slots as any[][]).filter((s) => s.some((v) => parse(v))).length;
   const attKey = who ? `v2:att:${TEST.id}:${who.cls}:${who.name.toLowerCase()}` : "";
 
   // Вихід з вкладки під час тесту — фіксуємо, як і на сайті
@@ -99,8 +101,17 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
       <div className="rounded-[22px] border-2 border-ink bg-card p-4 shadow-[6px_6px_0_var(--grid)] sm:p-6">
         <h3 className="m-0 text-[22px] font-bold">{TEST.title}</h3>
         <p className="m-0 mt-1 text-[16px] text-ink-2">
-          {TEST.slots.length} питань, близько 10 хвилин. Відповідь перевіряється одразу. Не виходь з вкладки — це бачить учитель. Робота для самостійного виконання. Не списуй.
+          {usable} питань, близько 10 хвилин. Відповідь перевіряється одразу. Не виходь з вкладки — це бачить учитель. Робота для самостійного виконання. Не списуй.
         </p>
+        {usable < TEST.slots.length && (
+          <p className="m-0 mt-2 text-[15px] text-ink-2">
+            Ще {TEST.slots.length - usable} завдань із клацанням по вікну програми — у{" "}
+            <a className="font-semibold text-pen underline underline-offset-4" href={`../test.html?t=${TEST.id}`}>
+              повному тренажері
+            </a>
+            . Пройти можна будь-який із двох.
+          </p>
+        )}
         {!LIVE && <p className="m-0 mt-2 rounded-lg bg-hl-soft px-3 py-1.5 text-[15px]">Це перегляд поза сайтом: результат нікуди не надсилається, таблиця лідерів — зразок.</p>}
         <div className="mt-4">
           {who ? (
@@ -116,7 +127,7 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
               </button>
             </div>
           ) : (
-            <Identity cta="Далі" onDone={(w) => setWhoState(w)} />
+            <Identity cta="Далі" grade={TEST.grade} onDone={(w) => setWhoState(w)} />
           )}
         </div>
       </div>

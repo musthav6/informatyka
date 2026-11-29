@@ -6,7 +6,10 @@ import { load, save } from "./util";
 
 export const SHEETS_URL =
   "https://script.google.com/macros/s/AKfycbxftaG3c06yORiGb5FiO9F41gOwTfcZkRsEBadRWKntDQRBcxjgj6Z2EMR6kW1YpgAWFg/exec";
-export const CLASSES = ["7-А", "7-Б", "7-В", "7-Г"];
+export const CLASSES = ["5-А", "5-Б", "5-В", "6-А", "6-Б", "6-В", "7-А", "7-Б", "7-В", "7-Г"];
+export const classesOf = (grade?: number) => (grade ? CLASSES.filter((c) => c.startsWith(`${grade}-`)) : CLASSES);
+/* Учень з іншої паралелі на тому самому пристрої — питаємо ще раз */
+export const whoFor = (grade?: number) => { const w = getWho(); return w && (!grade || w.cls.startsWith(`${grade}-`)) ? w : null; };
 
 export const LIVE = typeof location !== "undefined" && /github\.io$/.test(location.hostname);
 

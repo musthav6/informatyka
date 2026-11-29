@@ -2,10 +2,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Segmented } from "../components/ui";
 
-type In = { k: string; name: string; unit: string; min: number; max: number; step: number; v: number };
-type Model = { id: string; label: string; formula: string; res: { k: string; name: string; unit: string }; ins: In[]; calc: (x: Record<string, number>) => number; show: (x: Record<string, number>) => string; sense: (r: number) => string };
+import type { CalcModel as Model } from "../lessons/types";
 
-const MODELS: Model[] = [
+export const MODELS15: Model[] = [
   {
     id: "buy",
     label: "Покупка",
@@ -50,15 +49,15 @@ const MODELS: Model[] = [
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "").replace(".", ","));
 
 /* Математична модель у дії: міняєш вхідні дані — результат рахується сам (так працює комп'ютерна модель) */
-export function Calc() {
-  const [id, setId] = useState("train");
+export function Calc({ models: MODELS = MODELS15 }: { models?: Model[] }) {
+  const [id, setId] = useState(MODELS.length > 1 ? MODELS[1].id : MODELS[0].id);
   const m = MODELS.find((x) => x.id === id)!;
   const [vals, setVals] = useState<Record<string, Record<string, number>>>(() => Object.fromEntries(MODELS.map((x) => [x.id, Object.fromEntries(x.ins.map((i) => [i.k, i.v]))])));
   const x = vals[id];
   const r = m.calc(x);
   return (
     <div className="paper rounded-[22px] border-2 border-ink p-4 sm:p-5">
-      <Segmented id="calc" label="Ситуація" value={id} onChange={setId} options={MODELS.map((x) => ({ value: x.id, label: x.label }))} />
+      {MODELS.length > 1 && <Segmented id="calc" label="Ситуація" value={id} onChange={setId} options={MODELS.map((x) => ({ value: x.id, label: x.label }))} />}
       <div className="mt-4 grid gap-5 min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           {m.ins.map((i) => (
@@ -97,7 +96,7 @@ export function Calc() {
           <p className="m-0 mt-1 text-[15px] font-semibold text-ok">
             {m.res.name} — результат
           </p>
-          <p className="m-0 mt-3 text-[15px] text-ink-2">{m.sense(r)}</p>
+          <p className="m-0 mt-3 text-[15px] text-ink-2">{m.sense(r, x)}</p>
         </div>
       </div>
     </div>

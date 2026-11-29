@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { CLASSES, getWho, setWho, type Who } from "../lib/net";
+import { classesOf, whoFor, setWho, type Who } from "../lib/net";
 import { Btn } from "./ui";
 
 /* «Хто ти?» — клас і прізвище з ім'ям, як у журналі. Запам'ятовується на пристрої. */
-export function Identity({ onDone, cta = "Готово" }: { onDone: (w: Who) => void; cta?: string }) {
-  const prev = getWho();
+export function Identity({ onDone, cta = "Готово", grade }: { onDone: (w: Who) => void; cta?: string; grade?: number }) {
+  const prev = whoFor(grade);
   const [cls, setCls] = useState(prev?.cls ?? "");
   const [name, setName] = useState(prev?.name ?? "");
   const [err, setErr] = useState("");
@@ -23,7 +23,7 @@ export function Identity({ onDone, cta = "Готово" }: { onDone: (w: Who) =>
         Клас
         <select id="who-cls" value={cls} onChange={(e) => setCls(e.target.value)} className="min-h-11 rounded-xl border-2 border-line bg-card px-3 text-[16px] text-ink">
           <option value="">—</option>
-          {CLASSES.map((c) => (
+          {classesOf(grade).map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>

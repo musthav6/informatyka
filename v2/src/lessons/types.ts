@@ -31,6 +31,26 @@ export type Check =
   | { kind: "tf"; title: string; items: { q: string; a: boolean; x: string }[] }
   | { kind: "order"; title: string; items: string[] };
 
+export type CalcModel = {
+  id: string;
+  label: string;
+  formula: string;
+  res: { k: string; name: string; unit: string };
+  ins: { k: string; name: string; unit: string; min: number; max: number; step: number; v: number }[];
+  calc: (x: Record<string, number>) => number;
+  show: (x: Record<string, number>) => string;
+  sense: (r: number, x: Record<string, number>) => string;
+};
+
+/* Інтерактив у конспекті, описаний даними уроку */
+export type DemoSpec =
+  | { type: "sorter"; groups: string[]; items: { t: string; g: number; x: string }[] }
+  | { type: "check"; check: Check }
+  | { type: "calc"; models: CalcModel[] }
+  | { type: "keys"; items: { k: string; what: string }[] }
+  | { type: "grid" }
+  | { type: "formula" };
+
 export type V2Lesson = {
   id: string;
   title?: string; // коротша назва для шапки (повна — з lessons.js)
@@ -50,4 +70,6 @@ export type V2Lesson = {
   test: string; // тренажер
   board: string[]; // три останні тренажери для таблиці лідерів
   extra?: { href: string; title: string; note: string }[]; // тематичне тощо — на старому рушії
+  demos?: Record<string, DemoSpec>; // інтерактив уроку за ключем із Entry.demo.what
+  alt?: string; // 5-А: власна нумерація
 };

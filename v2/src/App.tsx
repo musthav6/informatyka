@@ -3,6 +3,7 @@ import { gsap } from "gsap";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { Home } from "./components/Home";
 import { Konspekt } from "./components/Konspekt";
 import { Practice } from "./components/Practice";
 import { Task7 } from "./components/Tasks";
@@ -40,8 +41,50 @@ function setUrl(l: Lesson, v: View) {
   }
 }
 
+const HTTP = typeof location !== "undefined" && location.protocol.startsWith("http");
+function push(url: string) {
+  try {
+    if (HTTP) history.pushState(null, "", url);
+  } catch {
+    /* пісочниця */
+  }
+}
+
+/* Головна (без ?l) або сторінка уроку. В артефакті й офлайн-копії переходи — без зміни адреси */
 export default function App() {
-  const [l, setL] = useState<Lesson>(currentLesson);
+  const [l, setL] = useState<Lesson | null>(currentLesson);
+  const [nav, setNav] = useState(0);
+  useEffect(() => {
+    const on = () => {
+      setL(currentLesson());
+      setNav((x) => x + 1);
+    };
+    window.addEventListener("popstate", on);
+    return () => window.removeEventListener("popstate", on);
+  }, []);
+  const open = (x: Lesson) => {
+    push(`?l=${x.id}#konspekt`);
+    if (!HTTP) location.hash = "konspekt";
+    transition(() => {
+      setL(x);
+      setNav((n) => n + 1);
+    });
+    window.scrollTo({ top: 0 });
+  };
+  const home = (grade: number) => {
+    push(`./?g=${grade}`);
+    transition(() => setL(null));
+    window.scrollTo({ top: 0 });
+  };
+  return (
+    <MotionConfig reducedMotion="user">
+      {l ? <LessonPage key={nav} initial={l} onHome={home} /> : <Home onOpen={open} />}
+    </MotionConfig>
+  );
+}
+
+function LessonPage({ initial, onHome }: { initial: Lesson; onHome: (grade: number) => void }) {
+  const [l, setL] = useState<Lesson>(initial);
   const [view, setView] = useState<View>(fromHash);
   const top = useRef<HTMLDivElement>(null);
 
@@ -71,8 +114,8 @@ export default function App() {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <Header l={l} goLesson={goLesson} />
+    <>
+      <Header l={l} goLesson={goLesson} onHome={() => onHome(l.grade)} />
       <div ref={top} className={`${band} paper sticky top-0 z-30 border-b-2 border-line py-2.5`}>
         <nav aria-label="Частини уроку" className={`${wrap} grid grid-cols-3 gap-2`}>
           {VIEWS.map((v) => {
@@ -122,11 +165,11 @@ export default function App() {
         </div>
       </main>
       <Footer l={l} />
-    </MotionConfig>
+    </>
   );
 }
 
-function Header({ l, goLesson }: { l: Lesson; goLesson: (x: Lesson) => void }) {
+function Header({ l, goLesson, onHome }: { l: Lesson; goLesson: (x: Lesson) => void; onHome: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   useGSAP(
     () => {
@@ -141,11 +184,11 @@ function Header({ l, goLesson }: { l: Lesson; goLesson: (x: Lesson) => void }) {
     <header className={`${band} paper pt-3 pb-6`}>
       <div ref={root} className={wrap}>
         <div className="flex flex-wrap items-center gap-2">
-          <a href={SITE} className="mr-auto inline-flex min-h-11 items-center rounded-xl text-[15px] font-semibold text-ink-2 hover:text-pen">
+          <button onClick={onHome} className="mr-auto inline-flex min-h-11 items-center rounded-xl text-[15px] font-semibold text-ink-2 hover:text-pen">
             ← Усі уроки
-          </a>
+          </button>
           <span className="text-[14px] font-semibold text-ink-2">Урок:</span>
-          {LESSONS.map((x) => (
+          {LESSONS.filter((x) => x.grade === l.grade).map((x) => (
             <button
               key={x.id}
               onClick={() => goLesson(x)}
@@ -160,6 +203,7 @@ function Header({ l, goLesson }: { l: Lesson; goLesson: (x: Lesson) => void }) {
         <p className="m-0 mt-3 flex flex-wrap gap-2 text-[14px] font-semibold text-ink-2">
           <span className="rounded-lg border-2 border-line bg-card px-2 py-0.5">Інформатика, {l.grade} клас</span>
           <span className="rounded-lg border-2 border-line bg-card px-2 py-0.5">Урок {l.n}</span>
+          {l.alt && <span className="rounded-lg border-2 border-line bg-card px-2 py-0.5">{l.alt}</span>}
           <span className="rounded-lg border-2 border-line bg-card px-2 py-0.5">Підручник: {l.book}</span>
         </p>
         <h1 className="m-0 mt-3 text-[clamp(32px,5vw,54px)] font-extrabold leading-[1.02]">{l.head}</h1>
@@ -168,6 +212,12 @@ function Header({ l, goLesson }: { l: Lesson; goLesson: (x: Lesson) => void }) {
     </header>
   );
 }
+
+const BOOKS: Record<number, string> = {
+  5: "Ривкінд Й. Я. та ін. «Інформатика. 5 клас»",
+  6: "Бондаренко О. О. та ін. «Інформатика. 6 клас»",
+  7: "Бондаренко О. О. та ін. «Інформатика. 7 клас» (2024)",
+};
 
 function Footer({ l }: { l: Lesson }) {
   return (
