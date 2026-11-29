@@ -76,3 +76,22 @@ export function short(name: string) {
 }
 
 export const grade12 = (score: number, total: number) => Math.max(1, Math.round((score / total) * 12));
+
+/* Лідери швидше: запит стартує ще на початку тренажера (prefetch), відповідь кешується в пам'яті
+   й у localStorage — наступного разу таблиця з'являється одразу, а свіжі дані доїжджають слідом. */
+const boardMem = new Map<string, Promise<BoardRow[] | null>>();
+const bkey = (test: string, cls: string) => `v2:board:${test}:${cls}`;
+export function boardCached(test: string, cls: string, fresh = false) {
+  const k = bkey(test, cls);
+  if (!fresh && boardMem.has(k)) return boardMem.get(k)!;
+  const p = fetchBoard(test, cls).then((r) => {
+    if (r) save(k, r);
+    return r;
+  });
+  boardMem.set(k, p);
+  return p;
+}
+export const boardStored = (test: string, cls: string) => load<BoardRow[] | null>(bkey(test, cls), null);
+export const prefetchBoards = (tests: string[], cls: string) => {
+  if (LIVE) tests.forEach((t) => boardCached(t, cls, true));
+};

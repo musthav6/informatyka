@@ -1,6 +1,6 @@
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getWho, grade12, LIVE, sendResult, type Who } from "../lib/net";
+import { getWho, grade12, LIVE, prefetchBoards, sendResult, type Who } from "../lib/net";
 import { load, save } from "../lib/util";
 import { Identity } from "./Identity";
 import { Leaders, type Me } from "./Leaders";
@@ -66,6 +66,7 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
     setViol(0);
     started.current = Date.now();
     setPhase("run");
+    if (who) prefetchBoards(board, who.cls); // поки учень відповідає, таблиця лідерів уже вантажиться
   };
 
   const answer = (ok: boolean) => {

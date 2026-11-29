@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { fetchBoard, LIVE, short, type BoardRow } from "../lib/net";
+import { boardCached, boardStored, LIVE, short, type BoardRow } from "../lib/net";
 import { Segmented } from "./ui";
 
 export type Me = { name: string; score: number; total: number; min: number; first: boolean };
@@ -13,38 +13,46 @@ const sortRows = (r: BoardRow[]) => r.slice().sort((a, b) => b.score - a.score |
 export function Leaders({ cls, me, board, testId }: { cls: string; me: Me | null; board: string[]; testId: string }) {
   const BOARD_TESTS = board.map((id) => ({ id, label: `Урок ${id.split("l")[1]}` }));
   const [tab, setTab] = useState<"test" | "three">("test");
-  const [data, setData] = useState<Record<string, BoardRow[]> | null>(null);
-  const [sample, setSample] = useState(false);
+  const [data, setData] = useState<Record<string, BoardRow[] | undefined>>({});
   const [fail, setFail] = useState(false);
+  const sample = !LIVE;
+
+  // свій щойно зданий результат показуємо одразу, навіть якщо таблиця ще не оновилась
+  const withMe = (id: string, rows: BoardRow[]) => {
+    if (!me || !me.first || id !== testId) return rows;
+    const cur = rows.filter((r) => key(r.name) !== key(me.name));
+    cur.push({ name: me.name, score: me.score, total: me.total, min: me.min });
+    const out = sortRows(cur);
+    if (!LIVE) {
+      out.forEach((r) => (r.bonus = false));
+      out.filter((r) => r.score === r.total).sort((a, b) => a.min - b.min).slice(0, 3).forEach((r) => (r.bonus = true));
+    }
+    return out;
+  };
 
   useEffect(() => {
     let live = true;
-    (async () => {
-      const got = await Promise.all(BOARD_TESTS.map((t) => fetchBoard(t.id, cls)));
-      const ok = LIVE; // поза сайтом мережі до Google немає — показуємо зразок
-      const d: Record<string, BoardRow[]> = {};
-      BOARD_TESTS.forEach((t, i) => (d[t.id] = LIVE ? got[i] || [] : sampleRows(t.id)));
-      if (LIVE && got.some((g) => g === null)) setFail(true);
-      // свій щойно зданий результат показуємо одразу, навіть якщо таблиця ще не оновилась
-      if (me && me.first) {
-        const cur = d[testId].filter((r) => key(r.name) !== key(me.name));
-        cur.push({ name: me.name, score: me.score, total: me.total, min: me.min });
-        d[testId] = sortRows(cur);
-        if (!ok) {
-          d[testId].forEach((r) => (r.bonus = false));
-          d[testId].filter((r) => r.score === r.total).sort((a, b) => a.min - b.min).slice(0, 3).forEach((r) => (r.bonus = true));
-        }
-      }
-      if (live) {
-        setData(d);
-        setSample(!ok);
-      }
-    })();
+    if (!LIVE) {
+      setData(Object.fromEntries(BOARD_TESTS.map((t) => [t.id, withMe(t.id, sampleRows(t.id))])));
+      return;
+    }
+    // 1) одразу — збережене з минулого разу; 2) кожен урок оновлюється, щойно прийде його відповідь
+    setData(Object.fromEntries(BOARD_TESTS.map((t) => [t.id, (() => { const s = boardStored(t.id, cls); return s ? withMe(t.id, s) : undefined; })()])));
+    BOARD_TESTS.forEach((t) =>
+      boardCached(t.id, cls).then((r) => {
+        if (!live) return;
+        if (r === null) setFail(true);
+        setData((d) => ({ ...d, [t.id]: withMe(t.id, r || d[t.id] || []) }));
+      }),
+    );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cls, me, testId]);
+
+  const ready = (id: string) => data[id] !== undefined;
+  const allReady = BOARD_TESTS.every((t) => ready(t.id));
 
   return (
     <section aria-label="Таблиця лідерів" className="rounded-[22px] border-2 border-ink bg-card p-4 shadow-[6px_6px_0_var(--grid)] sm:p-6">
@@ -66,12 +74,12 @@ export function Leaders({ cls, me, board, testId }: { cls: string; me: Me | null
         {sample && " Зараз це зразок: на сайті тут буде твій клас."}
         {fail && " Не всі дані завантажились — онови сторінку пізніше."}
       </p>
-      {!data ? (
-        <p className="m-0 mt-6 font-hand text-[24px] text-ink-2">Завантажую…</p>
+      {(tab === "test" ? !ready(testId) : !allReady) ? (
+        <Loading />
       ) : (
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
-            {tab === "test" ? <ThisTest rows={sortRows(data[testId])} me={me} /> : <Three data={data} me={me} tests={BOARD_TESTS} />}
+            {tab === "test" ? <ThisTest rows={sortRows(data[testId]!)} me={me} /> : <Three data={data as Record<string, BoardRow[]>} me={me} tests={BOARD_TESTS} />}
           </motion.div>
         </AnimatePresence>
       )}
@@ -277,4 +285,14 @@ function sampleRows(id: string): BoardRow[] {
   });
   rows.filter((r) => r.score === r.total).sort((a, b) => a.min - b.min).slice(0, 3).forEach((r) => (r.bonus = true));
   return sortRows(rows);
+}
+
+function Loading() {
+  return (
+    <div className="mt-5 space-y-2" aria-label="Завантажую таблицю">
+      {[0, 1, 2, 3].map((i) => (
+        <motion.div key={i} className="h-11 rounded-xl bg-grid" animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 1.2, repeat: Infinity, delay: i * 0.12 }} />
+      ))}
+    </div>
+  );
 }
