@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Rubik:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612071146">
+<link rel="stylesheet" href="assets/style.css?v=202612071154">
 </head>
 <body>
 <div class="wrap wide">
@@ -98,8 +98,8 @@
     <code id="hash"></code>
   </details>
 </div>
-<script src="config.js?v=202612071146"></script>
-<script src="assets/engine.js?v=202612071146"></script>
+<script src="config.js?v=202612071154"></script>
+<script src="assets/engine.js?v=202612071154"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -365,11 +365,24 @@
     await loadScript("assets/vendor/vfs_fonts.js?v=1");
   }
   // шрифт PDF не має емодзі й ★ — прибираємо все, окрім літер, цифр і звичайної пунктуації
-  const pdfText = (s) => String(s ?? "").replace(/[^\p{L}\p{N}\s.,:;!?()\[\]\/+\-–—'"«»№%&=]/gu, "").replace(/\s+/g, " ").trim();
+  const pdfText = (s) => String(s ?? "").replace(/[\p{Extended_Pictographic}\uFE0F\u200d\u2605\u2713\u2714\u2717\u2718]/gu, "").replace(/→/g, "—").replace(/\s+/g, " ").trim();
+  const detKey = (x) => [x.t, x.cls, x.name, x.att, testKey(x)].join("|");
+  // докладні відповіді (питання, що відповів учень, правильна відповідь) — окремий запит: колонка важка
+  async function fetchDetails(cls) {
+    const since = Math.min(neededSince(), Date.now() - RECENT_DAYS * 864e5);
+    const r = await fetch(CONFIG.SHEETS_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "results", pwd: PWD, details: true, cls, since: since ? new Date(since).toISOString() : "" }) });
+    const d = JSON.parse(await r.text());
+    if (!d.ok) throw new Error("server");
+    const m = new Map();
+    d.rows.forEach((x) => {
+      if (!x.det) return;
+      try { const arr = JSON.parse(String(x.det).replace(/^'/, "")); if (Array.isArray(arr)) m.set(detKey(x), arr); } catch (e) { /* пошкоджений рядок — пропускаємо */ }
+    });
+    return m;
+  }
   const fmtWrong = (x) => {
     const w = String(x.wrong || "").trim();
-    if (w) return `${x.score}/${x.total} · неправильні №: ${w}`;
-    return +x.total && +x.score >= +x.total ? `${x.score}/${x.total} · усі відповіді правильні` : `${x.score}/${x.total}`;
+    return w ? `${x.score}/${x.total} · неправильні №: ${w}` : (+x.total && +x.score >= +x.total ? `${x.score}/${x.total} · усі відповіді правильні` : `${x.score}/${x.total}`);
   };
   async function makePdf() {
     const cls = $("fCls").value;
@@ -380,6 +393,8 @@
     const btn = $("pdfBtn"); btn.disabled = true; const label = btn.textContent; btn.textContent = "Готую…";
     try {
       await ensurePdf();
+      let DET = new Map(), detFail = false;
+      try { DET = await fetchDetails(cls); } catch (e) { detFail = true; }
       const byTest = new Map();
       L.forEach((x) => { const k = testKey(x); if (!byTest.has(k)) byTest.set(k, []); byTest.get(k).push(x); });
       const per = $("fPer").value;
@@ -394,17 +409,31 @@
         const avg = (list.reduce((s, x) => s + (+x.g || 0), 0) / list.length).toFixed(1).replace(".", ",");
         content.push({ text: pdfText(list[0].test) || String(k), style: "h2", keepWithNext: true });
         content.push({ text: `Учнів: ${list.length} · середня оцінка: ${avg}`, style: "sub", keepWithNext: true });
-        content.push({
-          table: {
-            headerRows: 1, widths: [18, "*", 40, "*"],
-            body: [
-              [{ text: "№", style: "th" }, { text: "ПІБ", style: "th" }, { text: "Оцінка", style: "th", alignment: "center" }, { text: "Результати по відповідях", style: "th" }],
-              ...list.map((x, i) => [String(i + 1), pdfText(x.name), { text: String(x.g), bold: true, alignment: "center" }, fmtWrong(x)])
-            ]
-          },
-          layout: { hLineColor: () => "#cccccc", vLineColor: () => "#cccccc", fillColor: (r) => (r === 0 ? "#e8e8e8" : r % 2 === 0 ? "#f7f7f7" : null) },
-          margin: [0, 0, 0, 14]
+        list.forEach((x, i) => {
+          const det = DET.get(detKey(x));
+          const head = { text: [{ text: `${i + 1}. ${pdfText(x.name)}`, bold: true }, { text: `  —  оцінка ${x.g}  (правильних ${x.score} з ${x.total})`, bold: true, color: levelOf(x.g).key === "low" ? "#b00020" : "#000000" }], fontSize: 10.5, margin: [0, 8, 0, 3] };
+          if (!det) {   // спроба до оновлення рушія — докладних відповідей у таблиці немає
+            content.push({ stack: [head, { text: fmtWrong(x) + " · докладних відповідей немає (тест пройдено до оновлення)", style: "sub" }], unbreakable: true });
+            return;
+          }
+          const rows = det.slice().sort((a, b) => a[0] - b[0]).map((q) => {
+            const ok = +q[4] === 1;
+            const mine = q[2] === null || q[2] === undefined ? "(без відповіді)" : pdfText(q[2]);
+            const fill = ok ? null : "#fdecee";
+            return [
+              { text: String(q[0]), fillColor: fill }, { text: pdfText(q[1]), fillColor: fill },
+              { text: mine, fillColor: fill }, { text: ok ? "—" : pdfText(q[3]), fillColor: fill },
+              { text: ok ? "так" : "ні", alignment: "center", bold: true, color: ok ? "#1b7a3a" : "#b00020", fillColor: fill }
+            ];
+          });
+          content.push({
+            stack: [head, {
+              table: { headerRows: 1, widths: [16, "*", "*", "*", 28], body: [[{ text: "№", style: "th" }, { text: "Питання", style: "th" }, { text: "Відповідь учня", style: "th" }, { text: "Правильна відповідь", style: "th" }, { text: "Вірно", style: "th", alignment: "center" }], ...rows] },
+              layout: { hLineColor: () => "#cccccc", vLineColor: () => "#cccccc", fillColor: (r) => (r === 0 ? "#e8e8e8" : null) }, fontSize: 8.5
+            }], unbreakable: true
+          });
         });
+        content.push({ text: "", margin: [0, 0, 0, 8] });
       });
       const name = `Результати_${pdfText(cls).replace(/\s+/g, "")}_${new Date().toISOString().slice(0, 10)}.pdf`;
       window.pdfMake.createPdf({
@@ -413,7 +442,7 @@
         footer: (p, n) => ({ text: `${p} / ${n}`, alignment: "center", fontSize: 8, color: "#888888", margin: [0, 14, 0, 0] }),
         content
       }).download(name);
-      $("resStatus").textContent = `PDF для ${cls} готовий (${L.length} робіт).`;
+      $("resStatus").textContent = `PDF для ${cls} готовий (${L.length} робіт)` + (detFail ? " — але докладні відповіді не підтягнулись (стара версія Code.gs?), у PDF лише номери неправильних." : ".");
     } catch (e) {
       $("resStatus").textContent = "Не вдалося зробити PDF (не завантажилась бібліотека). Перевір інтернет і спробуй ще раз.";
     } finally { btn.disabled = false; btn.textContent = label; }

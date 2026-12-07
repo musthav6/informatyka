@@ -18,7 +18,8 @@ const ALL = "Усі результати";
 const COLS = [
   ["Час", "t"], ["Клас", "cls"], ["Учень", "name"], ["Тест", "test"], ["Спроба", "att"],
   ["Правильних", "score"], ["З", "total"], ["Оцінка (12)", "g"], ["Виходів із вкладки", "viol"],
-  ["Тривалість, хв", "min"], ["Неправильні №", "wrong"], ["Примітка", "note"], ["ID тесту", "id"]
+  ["Тривалість, хв", "min"], ["Неправильні №", "wrong"], ["Примітка", "note"], ["ID тесту", "id"],
+  ["Відповіді", "det"]   // JSON: [[№, питання, відповідь учня, правильна, 1/0], …] — для PDF-звіту; завжди остання колонка
 ];
 const HEADERS = COLS.map((c) => c[0]);
 
@@ -34,7 +35,7 @@ function doPost(e) {
       "Час": new Date(d.ts), "Клас": txt_(d.cls), "Учень": txt_(d.name), "Тест": txt_(d.test), "Спроба": num_(d.attempt),
       "Правильних": num_(d.score), "З": num_(d.total), "Оцінка (12)": num_(d.grade12), "Виходів із вкладки": num_(d.violations),
       "Тривалість, хв": Math.round((num_(d.durationSec) || 0) / 6) / 10, "Неправильні №": txt_(d.wrong),
-      "Примітка": txt_(d.note), "ID тесту": txt_(d.testId)
+      "Примітка": txt_(d.note), "ID тесту": txt_(d.testId), "Відповіді": long_(d.details)
     };
     append_(String(d.testId || "Інше").slice(0, 90), rec);
     append_(ALL, rec);
@@ -53,14 +54,19 @@ function results_(d) {
   if (sha256_(String(d.pwd || "").trim()) !== TEACHER_HASH) return json_({ ok: false, error: "password" });
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ALL);
   if (!sh || sh.getLastRow() < 2) return json_({ ok: true, rows: [] });
-  const data = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
+  // «Відповіді» — важка колонка (кілька КБ на рядок): у звичайному запиті її не читаємо, лише коли просять details
+  const head0 = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  const detIdx = head0.indexOf("Відповіді");
+  const lastCol = !d.details && detIdx === sh.getLastColumn() - 1 ? detIdx : sh.getLastColumn();
+  const data = sh.getRange(1, 1, sh.getLastRow(), Math.max(lastCol, 1)).getValues();
   const head = data[0].map(String);
   // since — віддати лише записи, новіші за цю дату (кабінет за замовчуванням просить останні 40 днів)
-  const since = d.since ? new Date(d.since).getTime() : 0, ti = head.indexOf("Час");
-  const fresh = since && ti >= 0 ? data.slice(1).filter((r) => { const v = r[ti]; const ms = v && typeof v.getTime === "function" ? v.getTime() : new Date(v).getTime(); return isNaN(ms) || ms >= since; }) : data.slice(1);
+  const since = d.since ? new Date(d.since).getTime() : 0, ti = head.indexOf("Час"), ci = head.indexOf("Клас");
+  let fresh = since && ti >= 0 ? data.slice(1).filter((r) => { const v = r[ti]; const ms = v && typeof v.getTime === "function" ? v.getTime() : new Date(v).getTime(); return isNaN(ms) || ms >= since; }) : data.slice(1);
+  if (d.details && d.cls && ci >= 0) fresh = fresh.filter((r) => String(r[ci]) === String(d.cls));
   const rows = fresh.map((r) => {
     const o = {};
-    COLS.forEach(([h, k]) => { const i = head.indexOf(h); o[k] = i < 0 ? "" : r[i]; });
+    COLS.forEach(([h, k]) => { if (k === "det" && !d.details) return; const i = head.indexOf(h); o[k] = i < 0 ? "" : r[i]; });
     o.t = o.t && typeof o.t.getTime === "function" ? new Date(o.t.getTime()).toISOString() : String(o.t);
     return o;
   });
@@ -103,7 +109,11 @@ function append_(name, rec) {
     sh.getRange(1, 1, 1, HEADERS.length).setFontWeight("bold").setBackground("#E8E8E8");
     sh.setFrozenRows(1);
   }
-  const head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+  let head = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+  // нова колонка (напр. «Відповіді») з'являється в старих аркушах сама — в кінці
+  HEADERS.forEach((h) => {
+    if (head.indexOf(h) < 0 && (h in rec)) { sh.getRange(1, head.length + 1).setValue(h).setFontWeight("bold").setBackground("#E8E8E8"); head.push(h); }
+  });
   sh.appendRow(head.map((h) => (h in rec ? rec[h] : "")));
 }
 
@@ -111,6 +121,10 @@ function append_(name, rec) {
    чи виконати «=формулу» з імені учня. У клітинці апостроф не видно. */
 function txt_(v) {
   return v === undefined || v === null || v === "" ? "" : "'" + String(v).slice(0, 300);
+}
+/* Довгий текст (JSON відповідей): до 40 000 символів, теж з апострофом проти формул */
+function long_(v) {
+  return v === undefined || v === null || v === "" ? "" : "'" + String(v).slice(0, 40000);
 }
 function num_(v) {
   const n = Number(v);

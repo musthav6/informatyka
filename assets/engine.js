@@ -424,10 +424,20 @@
       const att = { no: st.no, score, total: N, g: grade12(score, N), viol: st.viol, at: Date.now(), sec: Math.round((Date.now() - st.startedAt) / 1000), reason: reason || "", results: st.results };
       r.attempts.push(att); saveRec(st.cls, st.name, r);
       const pace = paceFlag(st.results);
+      // докладні відповіді для PDF-звіту: [№ слота, питання, що відповів учень, правильна відповідь, правильно?]
+      let details = "";
+      try {
+        details = JSON.stringify(st.results.map((x) => {
+          let q = "", c = "";
+          try { const pp = x.b ? bonusQ(x.b) : parseVariant(T.slots[x.sl][x.v]); q = String(pp.q || ""); c = String(correctText(pp) || ""); } catch (e) { /* лишаємо порожнім */ }
+          return [x.sl + 1, q, x.a === null || x.a === undefined ? null : String(x.a), c, x.ok ? 1 : 0];
+        }));
+      } catch (e) { details = ""; }
       queueResult({
         ts: new Date().toISOString(), testId: T.id, test: T.title, kind: T.kind, cls: st.cls, name: st.name,
         attempt: st.no, score, total: N, grade12: att.g, violations: st.viol, durationSec: att.sec, note: [att.reason, st.bonus ? "🎁 бонусне питання" : "", st.timeouts ? `⏱ не встиг(ла): ${st.timeouts}` : "", pace, st.prev ? `👥 до цього з цього пристрою: ${st.prev}` : ""].filter(Boolean).join("; "),
-        wrong: st.results.filter((x) => !x.ok).map((x) => `${x.sl + 1}${x.a === null ? "(пропуск)" : ""}`).join(", ")
+        wrong: st.results.filter((x) => !x.ok).map((x) => `${x.sl + 1}${x.a === null ? "(пропуск)" : ""}`).join(", "),
+        details
       });
       const who = { cls: st.cls, name: st.name };
       st = null; store.del(KEY_ACTIVE);
