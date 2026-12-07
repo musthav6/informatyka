@@ -32,6 +32,7 @@ export type ResultRow = {
   durationSec: number;
   note: string;
   wrong: string;
+  details?: string; // JSON [[№ слота, питання, відповідь учня, правильна, 1/0], …]
 };
 
 /* Черга, як у engine.js: якщо інтернет зник — надішлеться наступного разу */

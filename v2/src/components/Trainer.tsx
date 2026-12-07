@@ -6,10 +6,13 @@ import { Identity } from "./Identity";
 import { Leaders, type Me } from "./Leaders";
 import { Arrow, Btn, PenCheck, PenCross } from "./ui";
 
-type Q =
+type QB =
   | { type: "single"; q: string; opts: string[]; ok: string; x: string }
   | { type: "order"; q: string; items: string[]; x: string }
   | { type: "sort"; q: string; groups: string[]; items: [string, string][]; x: string };
+type Q = QB & { slot: number }; // slot — номер слота в тесті (як у «Неправильні №»)
+// відповідь учня й правильна — текстом, для докладного PDF-звіту вчителя
+type OnAnswer = (ok: boolean, mine: string, correct: string) => void;
 
 const shuffle = <T,>(a: T[]) => {
   const r = a.slice();
@@ -21,7 +24,7 @@ const shuffle = <T,>(a: T[]) => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function parse(v: any): Q | null {
+function parse(v: any): QB | null {
   if (Array.isArray(v)) return { type: "single", q: v[0], opts: shuffle(v[1] as string[]), ok: v[1][0], x: v[2] || "" };
   if ("tf" in v) return { type: "single", q: v.q, opts: ["Так", "Ні"], ok: v.tf ? "Так" : "Ні", x: v.x || "" };
   if (v.type === "order") return { type: "order", q: v.q, items: v.items, x: v.x || "" };
@@ -43,6 +46,7 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
   const [viol, setViol] = useState(0);
   const [me, setMe] = useState<Me | null>(null);
   const started = useRef(0);
+  const det = useRef<(string | number | null)[][]>([]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const usable = (TEST.slots as any[][]).filter((s) => s.some((v) => parse(v))).length;
   const attKey = who ? `v2:att:${TEST.id}:${who.cls}:${who.name.toLowerCase()}` : "";
@@ -57,10 +61,11 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
 
   const begin = () => {
     const qs: Q[] = [];
-    for (const s of TEST.slots as unknown[][]) {
-      const ok = s.map(parse).filter(Boolean) as Q[];
-      if (ok.length) qs.push(ok[Math.floor(Math.random() * ok.length)]);
-    }
+    (TEST.slots as unknown[][]).forEach((s, si) => {
+      const ok = s.map(parse).filter(Boolean) as QB[];
+      if (ok.length) qs.push({ ...ok[Math.floor(Math.random() * ok.length)], slot: si + 1 });
+    });
+    det.current = [];
     setQs(qs);
     setI(0);
     setRes([]);
@@ -71,7 +76,8 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
     if (who) prefetchBoards(board, who.cls); // поки учень відповідає, таблиця лідерів уже вантажиться
   };
 
-  const answer = (ok: boolean) => {
+  const answer: OnAnswer = (ok, mine, correct) => {
+    det.current.push([qs[i].slot, qs[i].q, mine, correct, ok ? 1 : 0]);
     setRes((r) => [...r, ok]);
     setAnswered(true);
   };
@@ -92,7 +98,8 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
     await sendResult({
       ts: new Date().toISOString(), testId: TEST.id, test: TEST.title, kind: TEST.kind, cls: who!.cls, name: who!.name, attempt: att,
       score, total, grade12: grade12(score, total), violations: viol, durationSec: sec, note: "сторінка уроку v2",
-      wrong: res.map((ok, k) => (ok ? "" : String(k + 1))).filter(Boolean).join(", "),
+      wrong: res.map((ok, k) => (ok ? "" : String(qs[k].slot))).filter(Boolean).join(", "),
+      details: JSON.stringify(det.current),
     });
   };
 
@@ -199,7 +206,7 @@ export function Trainer({ test: TEST, board }: { test: any; board: string[] }) {
   );
 }
 
-function Single({ q, onAnswer }: { q: Extract<Q, { type: "single" }>; onAnswer: (ok: boolean) => void }) {
+function Single({ q, onAnswer }: { q: Extract<Q, { type: "single" }>; onAnswer: OnAnswer }) {
   const [pick, setPick] = useState<string | null>(null);
   return (
     <div className="grid gap-2">
@@ -215,7 +222,7 @@ function Single({ q, onAnswer }: { q: Extract<Q, { type: "single" }>; onAnswer: 
             animate={chosen && !right ? { x: [0, -6, 6, -3, 0] } : {}}
             onClick={() => {
               setPick(o);
-              onAnswer(right);
+              onAnswer(right, o, q.ok);
             }}
             className={`flex min-h-12 items-center gap-3 rounded-xl border-2 px-3.5 py-2 text-left text-[17px] ${
               locked && right ? "border-ok bg-ok-soft" : chosen ? "border-bad bg-bad-soft" : locked ? "border-line text-ink-2" : "border-line hover:border-pen"
@@ -231,7 +238,7 @@ function Single({ q, onAnswer }: { q: Extract<Q, { type: "single" }>; onAnswer: 
   );
 }
 
-function Order({ q, onAnswer }: { q: Extract<Q, { type: "order" }>; onAnswer: (ok: boolean) => void }) {
+function Order({ q, onAnswer }: { q: Extract<Q, { type: "order" }>; onAnswer: OnAnswer }) {
   const mix = useMemo(() => {
     let m = shuffle(q.items.map((_, k) => k));
     if (m.every((v, k) => v === k)) m = m.reverse();
@@ -274,7 +281,7 @@ function Order({ q, onAnswer }: { q: Extract<Q, { type: "order" }>; onAnswer: (o
           disabled={picked.length < q.items.length}
           onClick={() => {
             setDone(true);
-            onAnswer(picked.every((v, k) => v === k));
+            onAnswer(picked.every((v, k) => v === k), picked.map((k) => q.items[k]).join(" → "), q.items.join(" → "));
           }}
         >
           Відповісти
@@ -284,7 +291,7 @@ function Order({ q, onAnswer }: { q: Extract<Q, { type: "order" }>; onAnswer: (o
   );
 }
 
-function Sort({ q, onAnswer }: { q: Extract<Q, { type: "sort" }>; onAnswer: (ok: boolean) => void }) {
+function Sort({ q, onAnswer }: { q: Extract<Q, { type: "sort" }>; onAnswer: OnAnswer }) {
   const items = useMemo(() => shuffle(q.items), [q]);
   const [ans, setAns] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
@@ -314,7 +321,7 @@ function Sort({ q, onAnswer }: { q: Extract<Q, { type: "sort" }>; onAnswer: (ok:
           disabled={Object.keys(ans).length < items.length}
           onClick={() => {
             setDone(true);
-            onAnswer(items.every(([t, g]) => ans[t] === g));
+            onAnswer(items.every(([t, g]) => ans[t] === g), items.map(([t]) => `${t} → ${ans[t]}`).join("; "), items.map(([t, g]) => `${t} → ${g}`).join("; "));
           }}
         >
           Відповісти
