@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Rubik:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202611291324">
+<link rel="stylesheet" href="assets/style.css?v=202612071146">
 </head>
 <body>
 <div class="wrap wide">
@@ -28,7 +28,10 @@
   <section class="card" id="resCard" hidden>
     <div class="rhead">
       <h2 style="margin:0">Результати</h2>
-      <button class="btn ghost small-btn" id="reload">Оновити</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn ghost small-btn" id="pdfBtn" type="button" title="Звіт по вибраному класу: ПІБ — оцінка, результати по відповідях">📄 PDF класу</button>
+        <button class="btn ghost small-btn" id="reload">Оновити</button>
+      </div>
     </div>
     <div class="filters">
       <label class="fld">Клас<select id="fCls"></select></label>
@@ -95,8 +98,8 @@
     <code id="hash"></code>
   </details>
 </div>
-<script src="config.js?v=202611291324"></script>
-<script src="assets/engine.js?v=202611291324"></script>
+<script src="config.js?v=202612071146"></script>
+<script src="assets/engine.js?v=202612071146"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -280,6 +283,13 @@
       (!VIEW.onlyFlag || (x.flags || []).length));
   }
 
+  function pickAttempts(rows, pick) {
+    const chosen = new Map();
+    const better = (x, p) => pick === "first" ? x.at < p.at : pick === "last" ? x.at > p.at : (+x.g > +p.g || (+x.g === +p.g && x.at < p.at));
+    rows.forEach((x) => { const k = `${testKey(x)}|${x.cls}|${pkey(x.name)}`; const p = chosen.get(k); if (!p || better(x, p)) chosen.set(k, x); });
+    return chosen;
+  }
+
   // таблиця малюється порціями: 20 тисяч рядків у DOM — це секунди на телефоні; плитки й середні рахуються з усіх
   const STEP = 300; let shown = STEP;
   $("moreBtn").onclick = () => { shown += STEP; draw(true); };
@@ -287,9 +297,8 @@
     if (!more) shown = STEP;
     const rows = filtered().sort(sorter());
     // у підсумок — одна спроба кожного учня з кожного тесту: перша, найкраща чи остання (вибір у фільтрі)
-    const pick = VIEW.pick || "first", chosen = new Map();
-    const better = (x, p) => pick === "first" ? x.at < p.at : pick === "last" ? x.at > p.at : (+x.g > +p.g || (+x.g === +p.g && x.at < p.at));
-    rows.forEach((x) => { const k = `${testKey(x)}|${x.cls}|${pkey(x.name)}`; const p = chosen.get(k); if (!p || better(x, p)) chosen.set(k, x); });
+    const pick = VIEW.pick || "first";
+    const chosen = pickAttempts(rows, pick);
     const L = [...chosen.values()], counted = new Set(L);
     $("pickNote").textContent = `У підсумку (плитки й середні) рахується ${PICK[pick]} спроба кожного учня з кожного тесту — у таблиці вона позначена ★; решта спроб — для довідки.`;
 
@@ -346,6 +355,70 @@
     $("moreWrap").hidden = rest <= 0;
     if (rest > 0) $("moreBtn").textContent = `Показати ще ${Math.min(STEP, rest)} (усього ${rows.length})`;
   }
+
+
+  /* ---------- PDF-звіт по класу: ПІБ — оцінка, результати по відповідях ---------- */
+  const loadScript = (src) => new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error("load " + src)); document.head.appendChild(sc); });
+  async function ensurePdf() {
+    if (window.pdfMake && window.pdfMake.vfs && Object.keys(window.pdfMake.vfs).length) return;
+    await loadScript("assets/vendor/pdfmake.min.js?v=1");
+    await loadScript("assets/vendor/vfs_fonts.js?v=1");
+  }
+  // шрифт PDF не має емодзі й ★ — прибираємо все, окрім літер, цифр і звичайної пунктуації
+  const pdfText = (s) => String(s ?? "").replace(/[^\p{L}\p{N}\s.,:;!?()\[\]\/+\-–—'"«»№%&=]/gu, "").replace(/\s+/g, " ").trim();
+  const fmtWrong = (x) => {
+    const w = String(x.wrong || "").trim();
+    if (w) return `${x.score}/${x.total} · неправильні №: ${w}`;
+    return +x.total && +x.score >= +x.total ? `${x.score}/${x.total} · усі відповіді правильні` : `${x.score}/${x.total}`;
+  };
+  async function makePdf() {
+    const cls = $("fCls").value;
+    if (!cls) { $("resStatus").textContent = "Щоб скачати PDF, спершу обери клас у фільтрі «Клас»."; $("fCls").focus(); return; }
+    const pick = VIEW.pick || "first";
+    const L = [...pickAttempts(filtered(), pick).values()].filter((x) => x.cls === cls);
+    if (!L.length) { $("resStatus").textContent = `Для ${cls} за цими фільтрами записів немає — міняй період чи тест.`; return; }
+    const btn = $("pdfBtn"); btn.disabled = true; const label = btn.textContent; btn.textContent = "Готую…";
+    try {
+      await ensurePdf();
+      const byTest = new Map();
+      L.forEach((x) => { const k = testKey(x); if (!byTest.has(k)) byTest.set(k, []); byTest.get(k).push(x); });
+      const per = $("fPer").value;
+      const perTxt = per === "today" ? "сьогодні" : per === "all" ? "увесь час" : per === "date" ? $("fDate").value.split("-").reverse().join(".") : `останні ${per} дн.`;
+      const today = new Date().toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv" });
+      const content = [
+        { text: `Результати — ${pdfText(cls)} клас`, style: "h1" },
+        { text: `Період: ${perTxt} · у звіт іде ${PICK[pick]} спроба кожного учня · сформовано ${today}`, style: "sub" }
+      ];
+      [...byTest.entries()].sort((a, b) => nat(a[0], b[0])).forEach(([k, list]) => {
+        list.sort((a, b) => nat(a.name, b.name));
+        const avg = (list.reduce((s, x) => s + (+x.g || 0), 0) / list.length).toFixed(1).replace(".", ",");
+        content.push({ text: pdfText(list[0].test) || String(k), style: "h2", keepWithNext: true });
+        content.push({ text: `Учнів: ${list.length} · середня оцінка: ${avg}`, style: "sub", keepWithNext: true });
+        content.push({
+          table: {
+            headerRows: 1, widths: [18, "*", 40, "*"],
+            body: [
+              [{ text: "№", style: "th" }, { text: "ПІБ", style: "th" }, { text: "Оцінка", style: "th", alignment: "center" }, { text: "Результати по відповідях", style: "th" }],
+              ...list.map((x, i) => [String(i + 1), pdfText(x.name), { text: String(x.g), bold: true, alignment: "center" }, fmtWrong(x)])
+            ]
+          },
+          layout: { hLineColor: () => "#cccccc", vLineColor: () => "#cccccc", fillColor: (r) => (r === 0 ? "#e8e8e8" : r % 2 === 0 ? "#f7f7f7" : null) },
+          margin: [0, 0, 0, 14]
+        });
+      });
+      const name = `Результати_${pdfText(cls).replace(/\s+/g, "")}_${new Date().toISOString().slice(0, 10)}.pdf`;
+      window.pdfMake.createPdf({
+        pageSize: "A4", pageMargins: [36, 40, 36, 44], defaultStyle: { fontSize: 10 },
+        styles: { h1: { fontSize: 17, bold: true, margin: [0, 0, 0, 4] }, h2: { fontSize: 13, bold: true, margin: [0, 10, 0, 2] }, sub: { fontSize: 9, color: "#666666", margin: [0, 0, 0, 6] }, th: { bold: true } },
+        footer: (p, n) => ({ text: `${p} / ${n}`, alignment: "center", fontSize: 8, color: "#888888", margin: [0, 14, 0, 0] }),
+        content
+      }).download(name);
+      $("resStatus").textContent = `PDF для ${cls} готовий (${L.length} робіт).`;
+    } catch (e) {
+      $("resStatus").textContent = "Не вдалося зробити PDF (не завантажилась бібліотека). Перевір інтернет і спробуй ще раз.";
+    } finally { btn.disabled = false; btn.textContent = label; }
+  }
+  $("pdfBtn").onclick = makePdf;
 
   /* ---------- код уроку ---------- */
   $("newWord").oninput = (e) => { const w = QZ.normWord(e.target.value); $("wordHash").textContent = w ? `LESSON_CODE_HASH: "${QZ.sha256(w)}",` : ""; };
